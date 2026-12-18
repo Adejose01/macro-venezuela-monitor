@@ -2,8 +2,8 @@ name: Macro Venezuela Digest
 
 on:
   schedule:
-    - cron: "0 13 * * *" # 9:00 AM hora de Venezuela (VET, UTC-4)
-    - cron: "0 23 * * *" # 7:00 PM hora de Venezuela (VET, UTC-4)
+    - cron: "15 13 * * *" # 9:00 AM hora de Venezuela (VET, UTC-4)
+    - cron: "15 23 * * *" # 7:00 PM hora de Venezuela (VET, UTC-4)
   workflow_dispatch:
     inputs:
       slot:
