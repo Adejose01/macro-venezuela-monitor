@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
-from src import ai_summary, charts, pdf_builder, telegram_sender
+from src import ai_summary, charts, pdf_builder, telegram_sender, translator
 from src.models import REGION_ORDER, DigestPayload, NewsItem, ScrapeResult, normalize_text
 from src.scrapers import bcv, banca_negocios, bloomberg, bvc, crypto, is_recent, reuters
 
@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATE_DIR = ROOT / ".state"
 SEEN_FILE = STATE_DIR / "seen_hashes.json"
 FX_HISTORY_FILE = STATE_DIR / "fx_history.json"
+TRANSLATIONS_FILE = STATE_DIR / "translations.json"
 OUTPUT_DIR = ROOT / "output"
 CHARTS_DIR = OUTPUT_DIR / "charts"
 
@@ -255,6 +256,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not items:
         warnings.append("Sin noticias nuevas tras filtro anti-ruido y deduplicación.")
+    else:
+        items, w = translator.translate_items(items, TRANSLATIONS_FILE, persist=persist)
+        warnings.extend(w)
 
     fx_history = update_fx_history(fx, now_vet, persist)
 
