@@ -12,6 +12,7 @@ from pathlib import Path
 
 import requests
 
+from src import fx_metrics
 from src.models import REGION_LABELS, VENEZUELA_KEY_LABELS, VENEZUELA_KEYS, DigestPayload
 
 log = logging.getLogger(__name__)
@@ -40,6 +41,22 @@ def format_message(payload: DigestPayload) -> str:
         if isinstance(fx.get("EUR"), (int, float)):
             fx_line += f" · {fx['EUR']:,.4f} Bs/EUR"
         lines.append(fx_line)
+
+    metrics = payload.fx_metrics or {}
+    m_parts = []
+    for code in ("USD", "EUR"):
+        cm_data = metrics.get(code)
+        if cm_data and cm_data.get("current") is not None:
+            mtd = fx_metrics.format_var(cm_data.get("mtd"), include_abs=False)
+            ytd = fx_metrics.format_var(cm_data.get("ytd"), include_abs=False)
+            m_parts.append(f"{code}: MTD {mtd} | YTD {ytd}")
+    if m_parts:
+        lines.append(f"📈 {_e(' · '.join(m_parts))}")
+    if isinstance(fx.get("USDT_VES"), (int, float)):
+        p2p_line = f"💱 Binance P2P: <b>{fx['USDT_VES']:,.4f}</b> Bs/USDT"
+        if isinstance(fx.get("USDT_BCV_gap_pct"), (int, float)):
+            p2p_line += f" (brecha vs BCV: <b>{fx['USDT_BCV_gap_pct']:+.2f}%</b>)"
+        lines.append(p2p_line)
 
     if s.titulares_prioritarios:
         lines += ["", "<b>🔺 Titulares prioritarios</b>"]

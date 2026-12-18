@@ -30,6 +30,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from src import fx_metrics
 from src.models import (
     CATEGORY_LABELS,
     REGION_LABELS,
@@ -126,8 +127,9 @@ def _items_table(items: list[NewsItem], st: dict[str, ParagraphStyle]) -> Table 
 
 
 def _fx_table(payload: DigestPayload, st: dict[str, ParagraphStyle]) -> Table | None:
-    rows = [["Indicador", "Valor", "Nota"]]
+    rows = [["Indicador", "Valor", "Nota / Base"]]
     fx = payload.fx_rates
+    metrics = payload.fx_metrics or {}
     for code in ("USD", "EUR", "CNY", "TRY", "RUB"):
         v = fx.get(code)
         if isinstance(v, (int, float)):
@@ -136,7 +138,26 @@ def _fx_table(payload: DigestPayload, st: dict[str, ParagraphStyle]) -> Table | 
             if isinstance(var, (int, float)):
                 note = f"Var. vs lectura previa: {var:+.2f}%"
             rows.append([f"Tasa oficial BCV {code}", f"{v:,.4f} Bs", note])
+            if code in ("USD", "EUR"):
+                cm_data = metrics.get(code) or {}
+                for label, key in (("Var. MTD", "mtd"), ("Var. YTD", "ytd")):
+                    m = cm_data.get(key)
+                    if m:
+                        rows.append([
+                            f"{label} {code}",
+                            f"{m['pct']:+.2f}% ({m['abs']:+.4f} Bs)",
+                            f"Base: {m['base_date']} ({m['base_value']:,.4f} Bs)",
+                        ])
+                    else:
+                        rows.append([f"{label} {code}", fx_metrics.NA_TEXT, "Sin fecha base en historial"])
     md = payload.market_data
+    if isinstance(fx.get("USDT_VES"), (int, float)):
+        note = ""
+        if isinstance(fx.get("USDT_BCV_gap_pct"), (int, float)):
+            note = f"Brecha vs BCV USD: {fx['USDT_BCV_gap_pct']:+.2f}% ({fx['USDT_BCV_gap_abs']:+.4f} Bs)"
+        elif fx.get("USDT_VES_ads"):
+            note = f"Mediana de {fx['USDT_VES_ads']} anuncios líquidos"
+        rows.append(["Binance P2P (USDT/VES)", f"{fx['USDT_VES']:,.4f} Bs", note])
     if isinstance(md.get("IBC"), (int, float)):
         note = f"{md['IBC_var_pct']:+.2f}%" if isinstance(md.get("IBC_var_pct"), (int, float)) else ""
         rows.append(["IBC (BVC)", f"{md['IBC']:,.2f} pts", note])
@@ -144,9 +165,36 @@ def _fx_table(payload: DigestPayload, st: dict[str, ParagraphStyle]) -> Table | 
         return None
     if fx.get("fecha_valor"):
         rows.append(["Fecha valor BCV", safe(fx["fecha_valor"]), ""])
-    t = Table(rows, colWidths=[6 * cm, 5 * cm, 6 * cm])
+    t = Table(rows, colWidths=[5.5 * cm, 5.0 * cm, 6.5 * cm])
     t.setStyle(_table_style(ACCENT))
     return t
+
+
+def _bcv_metrics_bullets(payload: DigestPayload) -> list[str]:
+    metrics = payload.fx_metrics or {}
+    fx = payload.fx_rates
+    lines: list[str] = []
+    for code in ("USD", "EUR"):
+        cur = fx.get(code)
+        cm_data = metrics.get(code) or {}
+        if not isinstance(cur, (int, float)) and not cm_data:
+            continue
+        cur_txt = f"{cur:,.4f} Bs" if isinstance(cur, (int, float)) else fx_metrics.NA_TEXT
+        prev_txt = fx_metrics.format_var(cm_data.get("prev"))
+        mtd_txt = fx_metrics.format_var(cm_data.get("mtd"))
+        ytd_txt = fx_metrics.format_var(cm_data.get("ytd"))
+        lines.append(
+            f"BCV {code}: {cur_txt} | Previa: {prev_txt} | MTD: {mtd_txt} | YTD: {ytd_txt}"
+        )
+    if isinstance(fx.get("USDT_VES"), (int, float)):
+        usdt_line = f"Binance P2P (USDT/VES): {fx['USDT_VES']:,.4f} Bs"
+        if isinstance(fx.get("USDT_BCV_gap_pct"), (int, float)):
+            usdt_line += (
+                f" | Brecha vs BCV USD: {fx['USDT_BCV_gap_pct']:+.2f}% "
+                f"({fx['USDT_BCV_gap_abs']:+.4f} Bs)"
+            )
+        lines.append(usdt_line)
+    return lines
 
 
 def _on_page(canvas, doc, header: str) -> None:
@@ -209,6 +257,13 @@ def build_pdf(payload: DigestPayload, out_dir: Path) -> Path:
         if img:
             ve_header += [Spacer(1, 0.25 * cm), img, Spacer(1, 0.5 * cm)]
     story.append(KeepTogether(ve_header))
+    bcv_bullets = _bcv_metrics_bullets(payload)
+    if bcv_bullets:
+        story.append(
+            KeepTogether(
+                [Paragraph("Variaciones BCV (previa, MTD y YTD)", st["h2"]), _bullets(bcv_bullets, st)]
+            )
+        )
     for key in VENEZUELA_KEYS:
         story.append(
             KeepTogether(

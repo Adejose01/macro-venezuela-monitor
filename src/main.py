@@ -22,15 +22,25 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
-from src import ai_summary, charts, pdf_builder, telegram_sender, translator
+from src import ai_summary, charts, fx_metrics, pdf_builder, telegram_sender, translator
 from src.models import REGION_ORDER, DigestPayload, NewsItem, ScrapeResult, normalize_text
-from src.scrapers import bcv, banca_negocios, bloomberg, bvc, crypto, is_recent, reuters
+from src.scrapers import (
+    bcv,
+    banca_negocios,
+    binance_p2p,
+    bloomberg,
+    bvc,
+    crypto,
+    is_recent,
+    reuters,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE_DIR = ROOT / ".state"
 SEEN_FILE = STATE_DIR / "seen_hashes.json"
 FX_HISTORY_FILE = STATE_DIR / "fx_history.json"
 TRANSLATIONS_FILE = STATE_DIR / "translations.json"
+BCV_HISTORY_FILE = ROOT / "data" / "bcv_history.json"
 OUTPUT_DIR = ROOT / "output"
 CHARTS_DIR = OUTPUT_DIR / "charts"
 
@@ -42,6 +52,7 @@ REGION_CAPS = {"venezuela": 40, "world": 15, "crypto": 8}
 SCRAPERS: dict[str, Callable[[], ScrapeResult]] = {
     "BCV": bcv.fetch,
     "BVC": bvc.fetch,
+    "Binance P2P": binance_p2p.fetch,
     "Banca y Negocios": banca_negocios.fetch,
     "Bloomberg": bloomberg.fetch,
     "Reuters": reuters.fetch,
@@ -261,6 +272,26 @@ def main(argv: list[str] | None = None) -> int:
         warnings.extend(w)
 
     fx_history = update_fx_history(fx, now_vet, persist)
+    bcv_history = fx_metrics.load_bcv_history(BCV_HISTORY_FILE)
+    metrics = fx_metrics.compute_fx_metrics(bcv_history, fx, now_vet)
+    if isinstance(fx.get("USDT_VES"), (int, float)) and isinstance(fx.get("USD"), (int, float)) and fx["USD"] > 0:
+        gap_abs = round(float(fx["USDT_VES"]) - float(fx["USD"]), 4)
+        gap_pct = round((float(fx["USDT_VES"]) / float(fx["USD"]) - 1.0) * 100.0, 2)
+        fx["USDT_BCV_gap_abs"] = gap_abs
+        fx["USDT_BCV_gap_pct"] = gap_pct
+        metrics["USDT_VES"] = {
+            "current": fx["USDT_VES"],
+            "ads": fx.get("USDT_VES_ads"),
+            "gap_abs": gap_abs,
+            "gap_pct": gap_pct,
+        }
+    for code in ("USD", "EUR"):
+        prev_m = (metrics.get(code) or {}).get("prev")
+        if prev_m and f"{code}_var_pct" not in fx:
+            fx[f"{code}_var_pct"] = prev_m["pct"]
+    if persist:
+        bcv_history = fx_metrics.upsert_bcv_reading(bcv_history, now_vet.strftime("%Y-%m-%d"), fx)
+        fx_metrics.save_bcv_history(BCV_HISTORY_FILE, bcv_history)
 
     use_llm = not args.no_llm
     summary, w = ai_summary.summarize(items, fx, market, slot=slot, use_llm=use_llm)
@@ -279,6 +310,7 @@ def main(argv: list[str] | None = None) -> int:
         pdf_path=None,
         warnings=warnings,
         market_data=market,
+        fx_metrics=metrics,
     )
 
     try:

@@ -142,6 +142,7 @@ class DigestPayload:
     pdf_path: Path | None = None
     warnings: list[str] = field(default_factory=list)
     market_data: dict[str, Any] = field(default_factory=dict)
+    fx_metrics: dict[str, Any] = field(default_factory=dict)
 
     def items_by_region(self, region: str) -> list[NewsItem]:
         return [i for i in self.items if i.region == region]
@@ -151,6 +152,7 @@ class DigestPayload:
             "run_timestamp_vet": self.run_timestamp_vet.isoformat(),
             "run_slot": self.run_slot,
             "fx_rates": self.fx_rates,
+            "fx_metrics": self.fx_metrics,
             "market_data": self.market_data,
             "items": [i.to_dict() for i in self.items],
             "ai_summary": self.ai_summary.to_dict(),

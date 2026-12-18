@@ -24,7 +24,7 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: macro-digest
@@ -101,6 +101,17 @@ jobs:
         with:
           path: .state
           key: macro-state-${{ github.run_id }}
+
+      - name: Commit BCV history (data/bcv_history.json)
+        if: success() && inputs.dry_run != true
+        run: |
+          if ! git diff --quiet data/bcv_history.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/bcv_history.json
+            git commit -m "chore: update BCV history [skip ci]"
+            git push
+          fi
 
       - name: Upload PDF report (respaldo)
         if: always()
