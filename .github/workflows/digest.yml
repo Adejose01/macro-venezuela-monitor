@@ -1,0 +1,111 @@
+name: Macro Venezuela Digest
+
+on:
+  schedule:
+    - cron: "0 13 * * *" # 9:00 AM hora de Venezuela (VET, UTC-4)
+    - cron: "0 23 * * *" # 7:00 PM hora de Venezuela (VET, UTC-4)
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "Edición (auto = según hora VET)"
+        type: choice
+        options: [auto, AM, PM]
+        default: auto
+      dry_run:
+        description: "No enviar a Telegram"
+        type: boolean
+        default: false
+      no_llm:
+        description: "Forzar resumen extractivo (sin LLM)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macro-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: America/Caracas
+      PYTHONUNBUFFERED: "1"
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      EVENT_NAME: ${{ github.event_name }}
+      EVENT_SCHEDULE: ${{ github.event.schedule }}
+      INPUT_SLOT: ${{ inputs.slot }}
+      INPUT_DRY_RUN: ${{ inputs.dry_run }}
+      INPUT_NO_LLM: ${{ inputs.no_llm }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 (con cache de pip)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore dedupe state (.state/seen_hashes.json)
+        uses: actions/cache/restore@v4
+        with:
+          path: .state
+          key: macro-state-${{ github.run_id }}
+          restore-keys: |
+            macro-state-
+
+      - name: Resolve slot
+        id: slot
+        run: |
+          SLOT="${INPUT_SLOT:-auto}"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            if [ "$EVENT_SCHEDULE" = "0 13 * * *" ]; then SLOT=AM; else SLOT=PM; fi
+          fi
+          if [ "$SLOT" = "auto" ]; then
+            HOUR=$(TZ=America/Caracas date +%-H)
+            if [ "$HOUR" -lt 14 ]; then SLOT=AM; else SLOT=PM; fi
+          fi
+          echo "slot=$SLOT" >> "$GITHUB_OUTPUT"
+          echo "Edición: $SLOT"
+
+      - name: Run digest
+        env:
+          SLOT: ${{ steps.slot.outputs.slot }}
+        run: |
+          ARGS="--slot $SLOT"
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "$INPUT_NO_LLM" = "true" ]; then ARGS="$ARGS --no-llm"; fi
+          python -m src.main $ARGS
+
+      - name: Save dedupe state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .state
+          key: macro-state-${{ github.run_id }}
+
+      - name: Upload PDF report (respaldo)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-macro-${{ steps.slot.outputs.slot }}-${{ github.run_id }}
+          path: |
+            output/*.pdf
+            output/*.json
+          if-no-files-found: warn
+          retention-days: 30
