@@ -14,7 +14,7 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterable
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 import feedparser
 import requests
@@ -162,6 +162,21 @@ POLITICAL_NOISE = _kw([
     "protesta*", "detenido*", "preso* politico*",
 ])
 
+NON_ECONOMIC_BLACKLIST = _kw([
+    # Judicial / policial / sucesos
+    "orden de captura", "ordenes de captura", "arrest warrant*", "imputad*",
+    "homicidio*", "asesinato*", "femicidio*", "secuestro*", "narcotrafico",
+    "tribunal penal", "condenad* a prision", "prision preventiva", "extradicion*",
+    "robos", "hurto*", "sicariato",
+    # Deportes / resultados / entretenimiento
+    "beisbol", "lvbp", "mlb", "serie del caribe", "ligas mayores", "futbol",
+    "vinotinto", "champions league", "liga espanola", "premier league", "nba",
+    "nfl", "formula 1", "tenis", "boxeo", "baloncesto", "marcador", "playoff*",
+    "campeonato*", "torneo*", "goleada", "cuadrangular", "jonron*", "inning*",
+    "miss venezuela", "telenovela*", "farandula", "concierto*", "horoscopo*",
+    "loteria*", "resultados deportivos",
+])
+
 ECONOMIC_SIGNALS = _kw([
     # Español
     "impuesto*", "tribut*", "seniat", "iva", "islr", "igtf", "fiscal*", "presupuesto*",
@@ -281,6 +296,14 @@ def score_relevance(text_norm: str, region: str, category: str) -> int:
     return max(1, min(5, score))
 
 
+def is_valid_url(url: str) -> bool:
+    try:
+        parsed = urlparse((url or "").strip())
+        return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+    except ValueError:
+        return False
+
+
 def make_item(
     *,
     source: str,
@@ -294,13 +317,18 @@ def make_item(
 ) -> NewsItem | None:
     """Construye un NewsItem aplicando filtro anti-ruido y clasificación.
 
-    Devuelve None si la noticia es ruido (política vacía, altcoins menores...).
+    Devuelve None si la noticia es ruido (política vacía, sucesos, deportes,
+    fragmentos cortos < 4 palabras, sin URL válida o altcoins menores).
     """
-    title = (title or "").strip()
-    if not title or not url:
+    title = re.sub(r"\s+", " ", (title or "")).strip()
+    url = (url or "").strip()
+    if not title or len(title.split()) < 4 or not is_valid_url(url):
         return None
     text = normalize_text(f"{title} {summary}")
     title_norm = normalize_text(title)
+
+    if NON_ECONOMIC_BLACKLIST.search(title_norm):
+        return None
 
     if is_political_noise(text):
         return None

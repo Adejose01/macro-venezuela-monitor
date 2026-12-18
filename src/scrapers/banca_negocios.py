@@ -21,6 +21,14 @@ FALLBACK_FEEDS = [
         ),
     ),
 ]
+TAX_FEEDS = [
+    (
+        "Fiscal/SENIAT Venezuela (vía Google News)",
+        google_news_rss(
+            'Venezuela (SENIAT OR IVA OR IGTF OR "reforma tributaria" OR "impuesto a las grandes transacciones") when:3d'
+        ),
+    ),
+]
 
 
 def fetch(max_items: int = 25) -> ScrapeResult:
@@ -45,7 +53,18 @@ def fetch(max_items: int = 25) -> ScrapeResult:
                 max_items=max_items,
                 strip_suffix=True,
             )
-        result.items = items
+        tax_items = collect_from_feeds(
+            source=SOURCE,
+            feeds=TAX_FEEDS,
+            default_region="venezuela",
+            warnings=result.warnings,
+            session=session,
+            max_items=10,
+            strip_suffix=True,
+        )
+        known = {i.hash_id for i in items}
+        items.extend(i for i in tax_items if i.hash_id not in known)
+        result.items = items[:max_items]
     except Exception as exc:  # noqa: BLE001
         result.warnings.append(f"{SOURCE}: error inesperado ({type(exc).__name__}: {exc}).")
         log.exception("Banca y Negocios scraper falló")

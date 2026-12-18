@@ -170,7 +170,7 @@ def select_items(
         if counts[i.region] >= REGION_CAPS[i.region]:
             continue
         tokens = _tokens(i.title)
-        if any(_jaccard(tokens, t) >= NEAR_DUP_THRESHOLD for t in kept_tokens):
+        if any(_is_similar_title(tokens, t) for t in kept_tokens):
             continue  # misma noticia replicada por otro medio con titular parecido
         kept_tokens.append(tokens)
         out.append(i)
@@ -178,7 +178,8 @@ def select_items(
     return out
 
 
-NEAR_DUP_THRESHOLD = 0.6
+NEAR_DUP_THRESHOLD = 0.55
+OVERLAP_DUP_THRESHOLD = 0.72
 _STOP = {"de", "la", "el", "en", "y", "a", "los", "las", "del", "por", "con", "para", "un", "una",
          "se", "su", "al", "que", "the", "of", "to", "in", "and", "for", "on", "as", "is", "with"}
 
@@ -187,8 +188,14 @@ def _tokens(title: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", normalize_text(title)) if w not in _STOP and len(w) > 2}
 
 
-def _jaccard(a: set[str], b: set[str]) -> float:
-    return len(a & b) / len(a | b) if a and b else 0.0
+def _is_similar_title(a: set[str], b: set[str]) -> bool:
+    if not a or not b:
+        return False
+    inter = len(a & b)
+    if inter / len(a | b) >= NEAR_DUP_THRESHOLD:
+        return True
+    smaller = min(len(a), len(b))
+    return smaller >= 4 and (inter / smaller) >= OVERLAP_DUP_THRESHOLD
 
 
 def resolve_slot(arg_slot: str | None, now_vet: datetime) -> str:

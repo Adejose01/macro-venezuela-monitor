@@ -20,6 +20,9 @@ on:
         type: boolean
         default: false
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 permissions:
   contents: read
 
@@ -47,10 +50,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python 3.12 (con cache de pip)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -62,7 +65,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Restore dedupe state (.state/seen_hashes.json)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .state
           key: macro-state-${{ github.run_id }}
@@ -94,14 +97,14 @@ jobs:
 
       - name: Save dedupe state
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .state
           key: macro-state-${{ github.run_id }}
 
       - name: Upload PDF report (respaldo)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: reporte-macro-${{ steps.slot.outputs.slot }}-${{ github.run_id }}
           path: |

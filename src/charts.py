@@ -90,7 +90,7 @@ def fx_chart(
         return None
 
     fig.tight_layout()
-    fig.savefig(path, dpi=DPI)
+    fig.savefig(path, dpi=DPI, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
     return path
 
@@ -118,7 +118,7 @@ def distribution_chart(items: list[NewsItem], out_dir: Path, tag: str) -> Path |
     ax.set_title("Distribución de noticias por región y categoría", loc="left")
     ax.legend(frameon=False, fontsize=7, loc="lower right")
     fig.tight_layout()
-    fig.savefig(path, dpi=DPI)
+    fig.savefig(path, dpi=DPI, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
     return path
 

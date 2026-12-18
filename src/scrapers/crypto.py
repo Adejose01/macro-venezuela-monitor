@@ -17,7 +17,7 @@ SOURCE = "Cripto"
 MIN_SCORE = 3
 
 FEEDS = [
-    ("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
+    # CoinDesk RSS desactivado temporalmente por HTTP 429 Too Many Requests.
     ("Cointelegraph", "https://cointelegraph.com/rss"),
     ("The Block", "https://www.theblock.co/rss.xml"),
 ]

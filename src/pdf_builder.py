@@ -17,6 +17,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import (
+    CondPageBreak,
     Image,
     KeepTogether,
     ListFlowable,
@@ -79,11 +80,13 @@ def _bullets(lines: list[str], st: dict[str, ParagraphStyle], empty: str = "Sin 
     )
 
 
-def _image(path: Path, max_width: float = CONTENT_WIDTH) -> Image | None:
+def _image(
+    path: Path, max_width: float = CONTENT_WIDTH, max_height: float = 7.0 * cm
+) -> Image | None:
     try:
         w, h = ImageReader(str(path)).getSize()
-        scale = max_width / float(w)
-        return Image(str(path), width=max_width, height=h * scale)
+        scale = min(max_width / float(w), max_height / float(h))
+        return Image(str(path), width=float(w) * scale, height=float(h) * scale)
     except Exception as exc:  # noqa: BLE001
         log.warning("No se pudo incrustar %s: %s", path, exc)
         return None
@@ -200,11 +203,12 @@ def build_pdf(payload: DigestPayload, out_dir: Path) -> Path:
     ]
 
     # ---------------- 1. Venezuela ----------------
-    story.append(Paragraph(safe(REGION_LABELS["venezuela"]), st["h1"]))
+    ve_header: list = [Paragraph(safe(REGION_LABELS["venezuela"]), st["h1"])]
     if "bcv" in charts:
-        img = _image(charts["bcv"])
+        img = _image(charts["bcv"], max_height=6.8 * cm)
         if img:
-            story += [img, Spacer(1, 0.3 * cm)]
+            ve_header += [Spacer(1, 0.25 * cm), img, Spacer(1, 0.5 * cm)]
+    story.append(KeepTogether(ve_header))
     for key in VENEZUELA_KEYS:
         story.append(
             KeepTogether(
@@ -213,7 +217,10 @@ def build_pdf(payload: DigestPayload, out_dir: Path) -> Path:
             )
         )
     story += [
+        Spacer(1, 0.45 * cm),
+        CondPageBreak(5 * cm),
         Paragraph("Detalle de noticias · Venezuela", st["h2"]),
+        Spacer(1, 0.15 * cm),
         _items_table(payload.items_by_region("venezuela"), st),
         PageBreak(),
     ]
@@ -239,17 +246,27 @@ def build_pdf(payload: DigestPayload, out_dir: Path) -> Path:
     ]
 
     # ---------------- Anexos ----------------
-    story.append(Paragraph("Anexos · Fuentes y avisos", st["h1"]))
+    anexos_header: list = [Paragraph("Anexos · Fuentes y avisos", st["h1"])]
     if "distribucion" in charts:
-        img = _image(charts["distribucion"])
+        img = _image(charts["distribucion"], max_height=6.8 * cm)
         if img:
-            story += [img, Spacer(1, 0.3 * cm)]
+            anexos_header += [Spacer(1, 0.25 * cm), img, Spacer(1, 0.55 * cm)]
+    story.append(KeepTogether(anexos_header))
     sources = sorted({i.source for i in payload.items})
     story += [
-        Paragraph("Fuentes consultadas en esta edición", st["h2"]),
-        _bullets(sources, st, empty="Ninguna fuente aportó noticias nuevas."),
-        Paragraph("Avisos del pipeline (warnings)", st["h2"]),
-        _bullets(payload.warnings, st, empty="Sin avisos: todas las fuentes respondieron correctamente."),
+        KeepTogether(
+            [
+                Paragraph("Fuentes consultadas en esta edición", st["h2"]),
+                _bullets(sources, st, empty="Ninguna fuente aportó noticias nuevas."),
+            ]
+        ),
+        Spacer(1, 0.35 * cm),
+        KeepTogether(
+            [
+                Paragraph("Avisos del pipeline (warnings)", st["h2"]),
+                _bullets(payload.warnings, st, empty="Sin avisos: todas las fuentes respondieron correctamente."),
+            ]
+        ),
         Spacer(1, 0.5 * cm),
         Paragraph(
             "Documento generado automáticamente con fines informativos. No constituye recomendación de inversión.",
